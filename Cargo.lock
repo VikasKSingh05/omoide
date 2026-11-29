@@ -2618,6 +2618,11 @@ dependencies = [
 [[package]]
 name = "omoide-windows"
 version = "2.0.0"
+dependencies = [
+ "image",
+ "omoide-core",
+ "windows",
+]
 
 [[package]]
 name = "once_cell"
