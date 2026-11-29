@@ -1,5 +1,6 @@
 pub mod capture;
 pub mod config;
+pub mod mcp;
 pub mod models;
 pub mod paste;
 pub mod ranking;
