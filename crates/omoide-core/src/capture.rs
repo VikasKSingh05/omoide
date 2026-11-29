@@ -154,6 +154,10 @@ where
         self.last_sequence.store(sequence, Ordering::SeqCst);
     }
 
+    pub fn sync_sequence(&self) {
+        self.set_last_sequence(self.reader.sequence());
+    }
+
     pub fn suppress_paste(&self, text: &str) {
         let mut state = self.suppression.lock().unwrap();
         state.until = (self.now)() + 1_200;

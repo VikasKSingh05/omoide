@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::Mutex;
 
 use omoide_core::{AppInfo, FocusRestorer, ForegroundProvider};
 use windows::Win32::Foundation::{CloseHandle, HWND};
@@ -19,6 +20,7 @@ const FRIENDLY_NAMES: &[(&str, &str)] = &[
     ("firefox.exe", "Firefox"),
     ("code.exe", "VS Code"),
     ("windowsterminal.exe", "Terminal"),
+    ("windows-terminal.exe", "Terminal"),
     ("cmd.exe", "Command Prompt"),
     ("powershell.exe", "PowerShell"),
     ("pwsh.exe", "PowerShell"),
@@ -120,18 +122,24 @@ impl ForegroundProvider for WindowsForegroundProvider {
 #[derive(Default)]
 pub struct FocusState {
     previous_hwnd: AtomicIsize,
+    previous_app: Mutex<String>,
 }
 
 impl FocusState {
-    pub fn remember(&self) {
+    pub fn remember(&self, app_name: &str) {
         unsafe {
             let hwnd = GetForegroundWindow();
             self.previous_hwnd.store(hwnd.0 as isize, Ordering::SeqCst);
         }
+        *self.previous_app.lock().unwrap() = app_name.to_owned();
     }
 
     pub fn take(&self) -> isize {
         self.previous_hwnd.swap(0, Ordering::SeqCst)
+    }
+
+    pub fn previous_app(&self) -> String {
+        self.previous_app.lock().unwrap().clone()
     }
 }
 

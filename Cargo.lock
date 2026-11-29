@@ -2582,6 +2582,8 @@ version = "2.0.0"
 dependencies = [
  "clap",
  "omoide-core",
+ "omoide-windows",
+ "serde_json",
 ]
 
 [[package]]
@@ -2602,6 +2604,11 @@ dependencies = [
 name = "omoide-desktop"
 version = "2.0.0"
 dependencies = [
+ "image",
+ "omoide-core",
+ "omoide-windows",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-global-shortcut",
@@ -2613,6 +2620,7 @@ name = "omoide-mcp"
 version = "2.0.0"
 dependencies = [
  "omoide-core",
+ "omoide-windows",
 ]
 
 [[package]]

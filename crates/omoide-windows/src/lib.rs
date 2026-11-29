@@ -2,6 +2,7 @@ pub mod clipboard;
 pub mod ocr;
 pub mod paste;
 pub mod provenance;
+pub mod webview2;
 
 pub use clipboard::{WindowsClipboardReader, WindowsClipboardWriter};
 pub use ocr::WindowsOcrEngine;
