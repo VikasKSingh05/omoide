@@ -12,3 +12,5 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 omoide-core = { path = "../../crates/omoide-core" }
+omoide-windows = { path = "../../crates/omoide-windows" }
+serde_json.workspace = true
