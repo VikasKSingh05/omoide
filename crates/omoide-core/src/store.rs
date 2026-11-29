@@ -135,6 +135,12 @@ impl Store {
         Self::open(root.join("test.sqlite3"), root.join("blobs"))
     }
 
+    pub fn checkpoint(&self) -> Result<(), String> {
+        self.conn()
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
+            .map_err(|error| error.to_string())
+    }
+
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|error| error.into_inner())
     }
@@ -288,6 +294,15 @@ impl Store {
             .map_err(|error| error.to_string())
     }
 
+    /// Return one page of recent clips and whether another page exists.
+    pub fn recent_page(&self, limit: usize, offset: usize) -> Result<(Vec<ClipRow>, bool), String> {
+        let end = offset.saturating_add(limit);
+        let rows = self.recent(end.saturating_add(1))?;
+        let has_more = rows.len() > end;
+        let page = rows.into_iter().skip(offset).take(limit).collect();
+        Ok((page, has_more))
+    }
+
     pub fn all_apps(&self) -> Result<Vec<String>, String> {
         let conn = self.conn();
         let mut statement = conn
@@ -338,6 +353,23 @@ impl Store {
         now: i64,
         weights: Weights,
     ) -> Result<Vec<SearchHit>, String> {
+        let (hits, _) = self.search_page(raw_query, limit, 0, foreground_app, now, weights)?;
+        Ok(hits)
+    }
+
+    /// Return one page of ranked results and whether another page exists.
+    ///
+    /// The page size is also the ranking candidate budget, so every page of a
+    /// paged request uses the same candidate set and ordering.
+    pub fn search_page(
+        &self,
+        raw_query: &str,
+        limit: usize,
+        offset: usize,
+        foreground_app: &str,
+        now: i64,
+        weights: Weights,
+    ) -> Result<(Vec<SearchHit>, bool), String> {
         let query = parse_query(raw_query);
         let expression = build_fts_expression(&query.text);
         let mut candidates: HashMap<i64, (f64, bool)> = HashMap::new();
@@ -364,11 +396,17 @@ impl Store {
         let needle = query.text.trim();
         if needle.chars().count() >= 3 && candidates.len() < limit * 2 {
             let pattern = format!("%{}%", escape_like(needle));
-            let mut statement = conn
-                .prepare(
-                    "SELECT rowid AS id FROM clips_tri WHERE text LIKE ?1 ESCAPE '\\' LIMIT 100",
-                )
-                .map_err(|error| error.to_string())?;
+            // ESCAPE disables SQLite's trigram LIKE optimization, so only use it
+            // when the query actually contains LIKE metacharacters.
+            let needs_escape = needle
+                .chars()
+                .any(|character| matches!(character, '%' | '_' | '\\'));
+            let sql = if needs_escape {
+                "SELECT rowid AS id FROM clips_tri WHERE text LIKE ?1 ESCAPE '\\' LIMIT 100"
+            } else {
+                "SELECT rowid AS id FROM clips_tri WHERE text LIKE ?1 LIMIT 100"
+            };
+            let mut statement = conn.prepare(sql).map_err(|error| error.to_string())?;
             let rows = statement
                 .query_map(params![pattern], |row| row.get::<_, i64>(0))
                 .map_err(|error| error.to_string())?;
@@ -379,7 +417,7 @@ impl Store {
         }
 
         if candidates.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         }
 
         let ids: Vec<Value> = candidates.keys().map(|&id| Value::Integer(id)).collect();
@@ -446,8 +484,10 @@ impl Store {
                 .total_cmp(&a.score)
                 .then_with(|| b.clip.created_at.cmp(&a.clip.created_at))
         });
-        hits.truncate(limit);
-        Ok(hits)
+        let end = offset.saturating_add(limit);
+        let has_more = hits.len() > end;
+        let page = hits.into_iter().skip(offset).take(limit).collect();
+        Ok((page, has_more))
     }
 
     pub fn cleanup(&self, retention_days: i64) -> Result<usize, String> {
