@@ -1,0 +1,118 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify Rust, UI, and native smoke
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/desktop/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: apps/desktop/frontend
+
+      - name: Check frontend
+        run: |
+          npm run check
+          npm test
+          npm run build
+        working-directory: apps/desktop/frontend
+
+      - name: Check Rust format
+        run: cargo fmt --all -- --check
+
+      - name: Lint Rust
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test Rust
+        run: cargo test --workspace
+
+      - name: Evaluate ranking
+        run: cargo run -p omoide-core --bin eval_ranking
+
+      - name: Evaluate labelled relevance
+        run: cargo run -p omoide-core --bin eval_relevance
+
+      - name: Frozen native smoke
+        shell: pwsh
+        run: |
+          $smokeHome = Join-Path $env:RUNNER_TEMP 'omoide-smoke-home'
+          $out = Join-Path $env:RUNNER_TEMP 'omoide-selftest.txt'
+          Remove-Item -Recurse -Force $smokeHome -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $smokeHome | Out-Null
+          $env:OMOIDE_HOME = $smokeHome
+          $env:OMOIDE_SELFTEST = '1'
+          $env:OMOIDE_SELFTEST_OUT = $out
+          cargo run -p omoide-desktop
+          if ($LASTEXITCODE -ne 0) { throw "selftest exited with $LASTEXITCODE" }
+          $marker = (Get-Content $out -Raw).Trim()
+          if ($marker -ne 'ok: clip 1, 1 hit(s), 1 stored') { throw "unexpected selftest marker: $marker" }
+          Write-Host $marker
+
+  package:
+    name: Build NSIS installer
+    needs: verify
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: apps/desktop/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: apps/desktop/frontend
+
+      - name: Build installer
+        shell: pwsh
+        working-directory: apps/desktop
+        run: .\frontend\node_modules\.bin\tauri.cmd build
+
+      - name: Hash installer
+        shell: pwsh
+        run: |
+          $bundle = 'target/release/bundle/nsis'
+          $out = 'artifacts'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $installers = @(Get-ChildItem -Path $bundle -Filter '*.exe' -ErrorAction Stop)
+          if ($installers.Count -eq 0) { throw 'NSIS installer was not produced' }
+          foreach ($installer in $installers) {
+            Copy-Item $installer.FullName $out
+            $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            Set-Content -Path (Join-Path $out ($installer.Name + '.sha256')) -Value "$hash  $($installer.Name)"
+          }
+          Get-ChildItem $out | Select-Object Name, Length
+
+      - name: Upload installer and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: omoide-windows-installer
+          path: artifacts/*
+          if-no-files-found: error
