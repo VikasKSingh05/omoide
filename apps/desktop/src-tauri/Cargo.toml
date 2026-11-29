@@ -12,4 +12,3 @@ tauri-build.workspace = true
 tauri.workspace = true
 tauri-plugin-global-shortcut.workspace = true
 tauri-plugin-single-instance.workspace = true
-omoide-core = { path = "../../../crates/omoide-core" }
