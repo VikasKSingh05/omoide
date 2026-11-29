@@ -1,0 +1,11 @@
+/target
+node_modules/
+apps/desktop/frontend/dist/
+apps/desktop/src-tauri/gen/
+/dist
+*.log
+Thumbs.db
+.DS_Store
+.venv
+__pycache__
+*.pyc
